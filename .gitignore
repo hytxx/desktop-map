@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+package-lock.json
+yarn.lock
+
+# Build output
+dist/
+build/
+out/
+*.exe
+*.dmg
+*.deb
+*.rpm
+
+# Application data
+data/
+app.log
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# IDE settings
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Electron specific
+npm-debug.log
+electron-builder.json5
+!.trae/
+
+# Temporary scripts
+create-icon.js
+
+# Cache files
+.cache/

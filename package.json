@@ -1,0 +1,51 @@
+{
+  "name": "satmap",
+  "version": "1.0.0",
+  "description": "桌面卫星地图壁纸应用",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "start:dev": "electron . --disable-gpu",
+    "build": "electron-builder"
+  },
+  "keywords": [
+    "map",
+    "satellite",
+    "desktop",
+    "wallpaper"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.9.1"
+  },
+  "build": {
+    "appId": "com.example.satmap",
+    "productName": "桌面卫星地图",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "index.html",
+      "main.js",
+      "preload.js",
+      "lib/**/*"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "icon.ico"
+    },
+    "mac": {
+      "target": "dmg"
+    },
+    "linux": {
+      "target": "deb"
+    }
+  },
+  "dependencies": {
+    "extract-zip": "^2.0.1",
+    "yauzl": "^3.4.0",
+    "koffi": "^2.8.0"
+  }
+}

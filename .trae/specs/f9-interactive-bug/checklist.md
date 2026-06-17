@@ -1,0 +1,8 @@
+- [x] Checkpoint 1: F9进入交互模式后地图可拖拽
+- [x] Checkpoint 2: F9进入交互模式后地图可缩放
+- [x] Checkpoint 3: ESC退出交互模式正常
+- [x] Checkpoint 4: 多屏幕环境下所有屏幕地图可交互
+- [x] Checkpoint 5: 点击右下角按钮进入交互模式正常
+- [x] Checkpoint 6: 点击退出按钮退出交互模式正常
+- [x] Checkpoint 7: 交互模式下图层切换正常
+- [x] Checkpoint 8: 退出交互模式后桌面图标正常显示

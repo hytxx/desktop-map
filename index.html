@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>桌面卫星地图</title>
+    <style>
+        * { margin: 0; padding: 0; }
+        html, body { width: 100%; height: 100%; overflow: hidden; background: #1a1a1a; }
+        #map { width: 100%; height: 100%; background: #2a2a2a; position: relative; z-index: 1; }
+        .hint {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 10px 24px;
+            border-radius: 20px;
+            font-size: 14px;
+            pointer-events: none;
+            opacity: 0.9;
+            transition: opacity 0.5s;
+            z-index: 1000;
+        }
+        .hint.hidden {
+            opacity: 0;
+        }
+        .controls {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 255, 255, 0.95);
+            padding: 10px 20px;
+            border-radius: 25px;
+            box-shadow: 0 2px 15px rgba(0, 0, 0, 0.4);
+            display: flex;
+            gap: 12px;
+            z-index: 1000;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s;
+        }
+        .interactive-mode .controls {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        .controls button {
+            padding: 8px 18px;
+            border: none;
+            border-radius: 18px;
+            cursor: pointer;
+            font-size: 13px;
+            background: #e8e8e8;
+            transition: all 0.3s;
+            font-weight: 500;
+        }
+        .controls button:hover {
+            background: #d0d0d0;
+        }
+        .controls button.active {
+            background: #4CAF50;
+            color: white;
+        }
+        .info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 10px 14px;
+            border-radius: 8px;
+            font-size: 12px;
+            pointer-events: none;
+            z-index: 1000;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        .interactive-mode .info {
+            opacity: 1;
+        }
+        .exit-btn {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(220, 53, 69, 0.9);
+            color: white;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 12px;
+            z-index: 1000;
+            display: none;
+        }
+        .exit-btn:hover {
+            background: rgba(200, 40, 50, 1);
+        }
+        .interactive-mode .exit-btn {
+            display: block;
+        }
+        .interactive-mode .hint {
+            opacity: 0;
+        }
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 18px;
+            z-index: 999;
+        }
+        .trigger-btn {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            width: 30px;
+            height: 30px;
+            background: rgba(255, 255, 255, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            border-radius: 50%;
+            cursor: pointer;
+            z-index: 999;
+            opacity: 0.6;
+            transition: all 0.3s;
+        }
+        .trigger-btn:hover {
+            opacity: 1;
+            background: rgba(255, 255, 255, 0.4);
+            transform: scale(1.1);
+        }
+        .interactive-mode .trigger-btn {
+            display: none;
+        }
+    </style>
+    <link rel="stylesheet" href="./lib/leaflet.css">
+    <script src="./lib/leaflet.js"></script>
+</head>
+<body>
+    <div id="map"></div>
+    <div class="loading" id="loading">加载中...</div>
+    <div class="hint">按 F9 或 Alt+F9 切换交互模式 | 点击右下角按钮 | 按 ESC 退出</div>
+    <button class="trigger-btn" onclick="requestEnterInteractive()"></button>
+    <div class="info">
+        <div>坐标: <span id="coord">--, --</span></div>
+        <div>缩放: <span id="zoom">10</span></div>
+        <div>状态: <span id="status">初始化</span></div>
+    </div>
+    <button class="exit-btn" onclick="requestExitInteractive()">退出交互模式</button>
+    <div class="controls">
+        <button id="btn-satellite" class="active" onclick="setSatellite()">卫星</button>
+        <button id="btn-hybrid" onclick="setHybrid()">卫星+标注</button>
+        <button id="btn-normal" onclick="setNormal()">普通</button>
+    </div>
+
+    <script>
+        var map;
+        var satelliteLayer;
+        var normalLayer;
+        var labelLayer;
+        var currentCenter = { lng: 116.4074, lat: 39.9042 };
+        var isInteractive = false;
+
+        function log(type, msg, data) {
+            if (type === 'INFO' || type === 'WARN' || type === 'ERROR') {
+                console.log('[' + type + '] ' + msg, data || '');
+            }
+            if (window.electronAPI && window.electronAPI.log) {
+                window.electronAPI.log(type, msg, data);
+            }
+        }
+
+        function updateStatus(status) {
+            document.getElementById('status').textContent = status;
+            log('INFO', '状态: ' + status);
+        }
+
+        function initMap() {
+            log('INFO', '开始初始化地图');
+            updateStatus('初始化地图');
+            
+            // 调试：检查DOM元素
+            var mapContainer = document.getElementById('map');
+            log('INFO', 'map容器元素', { 
+                exists: !!mapContainer, 
+                width: mapContainer ? mapContainer.offsetWidth : 0, 
+                height: mapContainer ? mapContainer.offsetHeight : 0 
+            });
+            
+            // 调试：检查body尺寸
+            log('INFO', 'body尺寸', { 
+                width: document.body.offsetWidth, 
+                height: document.body.offsetHeight,
+                clientWidth: document.body.clientWidth,
+                clientHeight: document.body.clientHeight
+            });
+            
+            // 调试：检查窗口尺寸
+            log('INFO', '窗口尺寸', { 
+                innerWidth: window.innerWidth, 
+                innerHeight: window.innerHeight 
+            });
+            
+            try {
+                map = L.map('map', {
+                    center: [currentCenter.lat, currentCenter.lng],
+                    zoom: 10,
+                    zoomControl: false,
+                    attributionControl: false,
+                    fadeAnimation: false,
+                    zoomAnimation: false,
+                    markerZoomAnimation: false,
+                    preferCanvas: true,
+                    updateWhenIdle: false,
+                    updateWhenZooming: false,
+                    worldCopyJump: true
+                });
+                
+                log('INFO', 'Leaflet 地图对象创建成功');
+                log('INFO', '地图中心坐标', { lat: currentCenter.lat, lng: currentCenter.lng });
+                log('INFO', '地图缩放级别', { zoom: map.getZoom() });
+
+                var tileOptions = {
+                    maxZoom: 18,
+                    subdomains: '1234',
+                    updateWhenIdle: true,
+                    updateWhenZooming: false,
+                    keepBuffer: 8,
+                    crossOrigin: true
+                };
+                
+                normalLayer = L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?style=7&x={x}&y={y}&z={z}', tileOptions);
+                
+                satelliteLayer = L.tileLayer('https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}', tileOptions);
+                
+                labelLayer = L.tileLayer('https://webst0{s}.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}', tileOptions);
+
+                satelliteLayer.addTo(map);
+                
+                log('INFO', '瓦片图层添加成功');
+                
+                L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+                map.on('click', function(e) {
+                    document.getElementById('coord').textContent = 
+                        e.latlng.lng.toFixed(6) + ', ' + e.latlng.lat.toFixed(6);
+                });
+
+                map.on('zoomend', function() {
+                    document.getElementById('zoom').textContent = map.getZoom();
+                });
+
+                map.on('moveend', function() {
+                    var center = map.getCenter();
+                    document.getElementById('coord').textContent = 
+                        center.lng.toFixed(6) + ', ' + center.lat.toFixed(6);
+                });
+
+                updateStatus('地图就绪');
+                document.getElementById('loading').style.display = 'none';
+                log('INFO', '地图初始化完成');
+                
+            } catch (err) {
+                log('ERROR', '地图初始化失败: ' + err.message);
+                updateStatus('初始化失败');
+            }
+        }
+
+        function switchMapLayer(mode) {
+            if (!map) {
+                log('ERROR', '地图对象未初始化，无法切换图层');
+                return;
+            }
+            // Remove all layers first (safely check they're on the map)
+            [satelliteLayer, normalLayer, labelLayer].forEach(function(layer) {
+                if (map.hasLayer(layer)) {
+                    map.removeLayer(layer);
+                }
+            });
+
+            // Add the layers needed for the selected mode
+            switch (mode) {
+                case 'satellite':
+                    satelliteLayer.addTo(map);
+                    updateStatus('卫星地图');
+                    break;
+                case 'hybrid':
+                    satelliteLayer.addTo(map);
+                    labelLayer.addTo(map);
+                    updateStatus('卫星+标注');
+                    break;
+                case 'normal':
+                    normalLayer.addTo(map);
+                    updateStatus('普通地图');
+                    break;
+            }
+
+            // Update button active state
+            document.querySelectorAll('.controls button').forEach(function(btn) { btn.classList.remove('active'); });
+            document.getElementById('btn-' + mode).classList.add('active');
+        }
+
+        function setSatellite() { switchMapLayer('satellite'); }
+        function setHybrid() { switchMapLayer('hybrid'); }
+        function setNormal() { switchMapLayer('normal'); }
+
+        function enterInteractive() {
+            log('INFO', 'enterInteractive 被调用');
+            isInteractive = true;
+            document.body.classList.add('interactive-mode');
+            document.getElementById('loading').style.display = 'none';
+            if (map) {
+                map.dragging.enable();
+                map.scrollWheelZoom.enable();
+                map.doubleClickZoom.enable();
+                log('INFO', '地图交互启用成功');
+            } else {
+                log('ERROR', '地图对象未初始化');
+            }
+            updateStatus('交互模式');
+        }
+
+        function exitInteractive() {
+            isInteractive = false;
+            document.body.classList.remove('interactive-mode');
+            if (map) {
+                map.dragging.disable();
+                map.scrollWheelZoom.disable();
+                map.doubleClickZoom.disable();
+            }
+            updateStatus('背景模式');
+        }
+
+        // 触发按钮（右下角小圆点）：从渲染进程发起请求
+        function requestEnterInteractive() {
+            if (window.electronAPI) {
+                window.electronAPI.enterInteractiveMode();
+            }
+        }
+
+        function requestExitInteractive() {
+            if (window.electronAPI) {
+                window.electronAPI.exitInteractiveMode();
+            }
+        }
+
+        // 渲染进程防抖：500ms 内仅执行一次
+        let lastEventTime = 0;
+        const EVENT_DEBOUNCE = 500;
+
+        // 渲染进程不再监听 F9，由主进程全局快捷键统一处理
+        // 仅保留 ESC 键用于本地退出（主要依赖主进程，但保留一份作为备用）
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && isInteractive) {
+                const now = Date.now();
+                if (now - lastEventTime < EVENT_DEBOUNCE) {
+                    return;
+                }
+                lastEventTime = now;
+                requestExitInteractive();
+            }
+        });
+
+        if (window.electronAPI) {
+            window.electronAPI.onEnterInteractive(function() {
+                const now = Date.now();
+                if (now - lastEventTime < EVENT_DEBOUNCE) {
+                    log('INFO', 'enter-interactive 防抖忽略');
+                    return;
+                }
+                lastEventTime = now;
+                log('INFO', '收到 enter-interactive 事件');
+                enterInteractive();
+            });
+
+            window.electronAPI.onExitInteractive(function() {
+                const now = Date.now();
+                if (now - lastEventTime < EVENT_DEBOUNCE) {
+                    log('INFO', 'exit-interactive 防抖忽略');
+                    return;
+                }
+                lastEventTime = now;
+                log('INFO', '收到 exit-interactive 事件');
+                exitInteractive();
+            });
+        }
+
+        log('INFO', '页面加载完成');
+        // 确保 initMap 在 DOM 就绪后执行
+        if (document.readyState === 'complete') {
+            initMap();
+        } else {
+            window.onload = initMap;
+        }
+    </script>
+</body>
+</html>
